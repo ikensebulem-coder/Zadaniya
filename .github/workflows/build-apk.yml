@@ -28,7 +28,7 @@ jobs:
           mkdir -p www
           cp index.html www/index.html
           npm install
-          npx cap init "График" "com.grafik.app" --web-dir www
+          npx cap init "Задания учебные" "com.grafik.app" --web-dir www
           npx cap add android
           cd android
           chmod +x gradlew
