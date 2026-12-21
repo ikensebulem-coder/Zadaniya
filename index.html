@@ -29,6 +29,14 @@
   .btn-danger { background: #e53e3e; color: #fff; }
   .btn-success { background: #38a169; color: #fff; }
 
+  .sync-badge {
+    font-size: 12px; padding: 5px 9px; border-radius: 6px; font-weight: 600;
+    background: #edf2f7; color: #2d3748; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .sync-badge.ok { background: #c6f6d5; color: #22543d; }
+  .sync-badge.syncing { background: #bee3f8; color: #2a4365; }
+  .sync-badge.err { background: #fed7d7; color: #742a2a; }
+
   .table-wrap {
     overflow-x: auto; background: #fff; border-radius: 8px;
     box-shadow: 0 2px 6px rgba(0,0,0,0.1); max-height: 78vh;
@@ -89,7 +97,7 @@
     background: #f7fafc; padding: 6px 8px; border-radius: 6px; border: 1px solid #e2e8f0;
   }
   .input-group { display: flex; gap: 6px; margin-bottom: 10px; }
-  input[type="text"] {
+  input[type="text"], input[type="url"] {
     flex: 1; padding: 8px; border: 1px solid #cbd5e0; border-radius: 6px; font-size: 14px; min-width: 0;
   }
   .color-picker { display: flex; gap: 6px; margin-bottom: 12px; }
@@ -98,11 +106,13 @@
   }
   .color-dot.selected { border-color: #000; transform: scale(1.15); }
   .hint { font-size: 12px; color: #555; margin-bottom: 8px; }
-    @media (max-width: 600px) {
+
+  @media (max-width: 600px) {
     body { padding: 4px; padding-bottom: 80px; }
     .toolbar { padding: 6px; gap: 4px; margin-bottom: 6px; }
     .toolbar button { padding: 6px 7px; font-size: 12px; }
     .toolbar label { font-size: 11px !important; }
+    .sync-badge { font-size: 11px; padding: 4px 6px; }
     .hint { display: none; }
     th, td {
       min-width: 68px; max-width: 78px; padding: 3px 2px; font-size: 11px;
@@ -115,7 +125,6 @@
       font-size: 10.5px; padding: 2px 3px; line-height: 1.15; margin: 2px 0;
     }
   }
-
 </style>
 </head>
 <body>
@@ -129,13 +138,14 @@
   <label style="font-size:13px; display:flex; align-items:center; gap:4px; cursor:pointer;">
     <input type="checkbox" id="autoDedupe" checked> Без дублей
   </label>
-  <button class="btn-secondary" onclick="exportData()">Сохранить</button>
-  <button class="btn-secondary" onclick="importData()">Загрузить</button>
+  <span class="sync-badge" id="syncStatus">☁ Локально</span>
+  <button class="btn-success" onclick="pullFromCloud(true)" title="Загрузить из Google Таблицы">🔄</button>
+  <button class="btn-secondary" onclick="openSettingsModal()" title="Настройка ссылки Google Script">⚙ URL</button>
   <button class="btn-danger" onclick="resetDemo()" style="margin-left:auto;">Сброс</button>
 </div>
 
 <div class="hint">
-  💡 Нажмите на номер (например, <code>2-16 (Люда Брус.)</code>) — он вырежется для переноса. Нажмите на фон ячейки, чтобы добавить/удалить запись. Изменить имена можно в <b>«👥 Люди»</b>.
+  💡 Нажмите на номер (например, <code>2-16 (Люда Брус.)</code>) — он вырежется для переноса. Нажмите на фон ячейки, чтобы добавить/удалить запись. Все изменения автоматически сохраняются в Google Таблицу.
 </div>
 
 <div class="table-wrap">
@@ -189,103 +199,56 @@
     </div>
   </div>
 </div>
+
+<div class="modal-backdrop" id="settingsModal">
+  <div class="modal">
+    <h3>⚙ Подключение Google Apps Script</h3>
+    <p style="font-size:13px; color:#4a5568; margin-top:0;">
+      Вставьте URL веб-приложения из Google Apps Script (заканчивается на <code>/exec</code>):
+    </p>
+    <div class="input-group">
+      <input type="url" id="scriptUrlInput" placeholder="https://google.com">
+    </div>
+    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; margin-top:12px;">
+      <button class="btn-primary" onclick="pushToCloud()">Отправить в Google</button>
+      <div style="display:flex; gap:6px;">
+        <button class="btn-success" onclick="saveScriptUrl()">Сохранить</button>
+        <button class="btn-secondary" onclick="closeSettingsModal()">Закрыть</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script>
 const STORAGE_KEY = 'weekly_roster_v1';
-
+const URL_STORAGE_KEY = 'weekly_roster_script_url';
+const DEFAULT_SCRIPT_URL = '';
 const defaultPeople = {
-  '1-1': 'Виктор',
-  '1-2': 'Дима',
-  '1-3': 'Наташа ОП',
-  '1-4': 'Люда ОП',
-  '1-5': 'Инна ОП',
-  '1-6': 'Вика Дид. ОП',
-  '1-7': 'Лёша Дид.',
-  '1-8': 'Андрей Сал.',
-  '1-9': 'Нвард',
-  '1-10': 'Арк.',
-  '1-11': 'Елена',
-  '1-12': 'Татьяна',
-  '1-13': 'Манушак',
-  '1-14': 'Юля Руд.',
-  '1-15': 'Инна Кав.',
-  '1-16': 'Лина Рябц.',
-  '1-17': 'Арина дочь Инны',
-  '1-18': 'Денис',
-  '1-19': 'Елена Тит. (Витя)',
-  '1-20': 'Валя',
-  '1-21': 'Люда Калаш.',
+  '1-1': 'Виктор', '1-2': 'Дима', '1-3': 'Наташа ОП', '1-4': 'Люда ОП', '1-5': 'Инна ОП',
+  '1-6': 'Вика Дид. ОП', '1-7': 'Лёша Дид.', '1-8': 'Андрей Сал.', '1-9': 'Нвард', '1-10': 'Арк.',
+  '1-11': 'Елена', '1-12': 'Татьяна', '1-13': 'Манушак', '1-14': 'Юля Руд.', '1-15': 'Инна Кав.',
+  '1-16': 'Лина Рябц.', '1-17': 'Арина дочь Инны', '1-18': 'Денис', '1-19': 'Елена Тит. (Витя)',
+  '1-20': 'Валя', '1-21': 'Люда Калаш.',
 
-  '2-1': 'Миша ОП',
-  '2-2': 'Иван',
-  '2-3': 'Ира ОП',
-  '2-4': 'Джульетта ПП',
-  '2-5': 'Ира ПП',
-  '2-6': 'Неля',
-  '2-7': 'Ирина Кузина',
-  '2-8': 'Лёша Лучко',
-  '2-9': 'Аня Лучко',
-  '2-10': 'Валя Луч.',
-  '2-11': 'Иван Куб.',
-  '2-12': 'Юля Куб.',
-  '2-13': 'Света Хачикян',
-  '2-14': 'Анжелика',
-  '2-15': 'Люда Хайрулина',
-  '2-16': 'Люда Брус.',
-  '2-17': 'Марина Луч.',
-  '2-18 (А)': 'Алеся',
-  '2-18 (Э)': 'Эльмира',
-  '2-19': 'Елена Хайр.',
-  '2-20': 'Саша',
-  '2-21': 'Таня ОП',
-  '2-22': 'Таня',
-  '2-23': 'Валя',
-  '2-24': 'Раиса',
+  '2-1': 'Миша ОП', '2-2': 'Иван', '2-3': 'Ира ОП', '2-4': 'Джульетта ПП', '2-5': 'Ира ПП',
+  '2-6': 'Неля', '2-7': 'Ирина Кузина', '2-8': 'Лёша Лучко', '2-9': 'Аня Лучко', '2-10': 'Валя Луч.',
+  '2-11': 'Иван Куб.', '2-12': 'Юля Куб.', '2-13': 'Света Хачикян', '2-14': 'Анжелика',
+  '2-15': 'Люда Хайрулина', '2-16': 'Люда Брус.', '2-17': 'Марина Луч.', '2-18 (А)': 'Алеся',
+  '2-18 (Э)': 'Эльмира', '2-19': 'Елена Хайр.', '2-20': 'Саша', '2-21': 'Таня ОП',
+  '2-22': 'Таня', '2-23': 'Валя', '2-24': 'Раиса',
 
-  '3-1': 'Толик',
-  '3-2': 'Славик',
-  '3-3': 'Агафья ОП',
-  '3-4': 'Надя ОП',
-  '3-5': 'Ефросинья ОП',
-  '3-6': 'Галина',
-  '3-7': 'Настя Крав. ПП',
-  '3-8': 'Женя Крав. НВ',
-  '3-9': 'Люда Луз.',
-  '3-10': 'Наташа',
-  '3-11': 'Лида',
-  '3-12': 'Саша Парфенов',
-  '3-13': 'Нина Ал-на НВ',
-  '3-14': 'Галина',
-  '3-15': 'Марина Баратова',
-  '3-16': 'Люда Кам.',
-  '3-17': 'Сергей',
-  '3-18': 'Ира НВ',
+  '3-1': 'Толик', '3-2': 'Славик', '3-3': 'Агафья ОП', '3-4': 'Надя ОП', '3-5': 'Ефросинья ОП',
+  '3-6': 'Галина', '3-7': 'Настя Крав. ПП', '3-8': 'Женя Крав. НВ', '3-9': 'Люда Луз.',
+  '3-10': 'Наташа', '3-11': 'Лида', '3-12': 'Саша Парфенов', '3-13': 'Нина Ал-на НВ',
+  '3-14': 'Галина', '3-15': 'Марина Баратова', '3-16': 'Люда Кам.', '3-17': 'Сергей', '3-18': 'Ира НВ',
 
-  '4-1': 'Денис',
-  '4-2': 'Женя',
-  '4-3': 'Елена Орех. ОП',
-  '4-4': 'Юля Рож. ОП',
-  '4-5': 'Валя Мам.к',
-  '4-6': 'Наташа',
-  '4-7': 'Аня Лад.',
-  '4-8': 'Саша Орех.',
-  '4-9': 'Наташа Блинова',
-  '4-10': 'Юра Рож.',
-  '4-11': 'Елена Рож.',
-  '4-12': 'Софья',
-  '4-14': 'Оксана',
-  '4-15': 'Ариша',
-  '4-16': 'Люда Черк.',
-  '4-18': 'Дина',
-  '4-19': 'Дима Блин.',
-  '4-20': 'Володя',
-  '4-21': 'Андрей',
-  '4-22': 'Света Смир.',
-  '4-23': 'Тамара',
-  '4-24': 'Лида',
-  '4-25': 'Оксана',
+  '4-1': 'Денис', '4-2': 'Женя', '4-3': 'Елена Орех. ОП', '4-4': 'Юля Рож. ОП', '4-5': 'Валя Мам.к',
+  '4-6': 'Наташа', '4-7': 'Аня Лад.', '4-8': 'Саша Орех.', '4-9': 'Наташа Блинова',
+  '4-10': 'Юра Рож.', '4-11': 'Елена Рож.', '4-12': 'Софья', '4-14': 'Оксана', '4-15': 'Ариша',
+  '4-16': 'Люда Черк.', '4-18': 'Дина', '4-19': 'Дима Блин.', '4-20': 'Володя', '4-21': 'Андрей',
+  '4-22': 'Света Смир.', '4-23': 'Тамара', '4-24': 'Лида', '4-25': 'Оксана',
 
-  '5-1': 'Семен',
-  '5-2': 'Борис'
+  '5-1': 'Семен', '5-2': 'Борис'
 };
 
 const defaultData = {
@@ -293,71 +256,158 @@ const defaultData = {
   rows: ['3', '4', '5', '6', '7'],
   people: defaultPeople,
   cells: {
-    '3_3': [{t:'4-10', c:'c-blue'}],
-    '3_4': [{t:'1-7', c:'c-blue'}],
-    '3_5': [{t:'2-8', c:'c-blue'}],
-    '3_6': [{t:'4-8', c:'c-blue'}],
-    '3_7': [{t:'3-8', c:'c-blue'}],
-    '3_8': [{t:'1-8', c:'c-blue'}],
-    '3_9': [{t:'3-12', c:'c-none'}],
-    '3_10': [{t:'1-2', c:'c-blue'}],
-    '3_11': [{t:'1-10', c:'c-blue'}],
+    '3_3': [{t:'4-10', c:'c-blue'}], '3_4': [{t:'1-7', c:'c-blue'}], '3_5': [{t:'2-8', c:'c-blue'}],
+    '3_6': [{t:'4-8', c:'c-blue'}], '3_7': [{t:'3-8', c:'c-blue'}], '3_8': [{t:'1-8', c:'c-blue'}],
+    '3_9': [{t:'3-12', c:'c-none'}], '3_10': [{t:'1-2', c:'c-blue'}], '3_11': [{t:'1-10', c:'c-blue'}],
 
     '4_0': [{t:'4-16', c:'c-red'}, {t:'пока не давать', c:'c-none'}],
-    '4_1': [{t:'2-6', c:'c-none'}, {t:'2-13', c:'c-none'}],
-    '4_2': [{t:'3-7', c:'c-none'}],
-    '4_3': [{t:'1-21', c:'c-none'}, {t:'1-13', c:'c-none'}],
-    '4_4': [{t:'4-3', c:'c-none'}, {t:'1-15', c:'c-none'}],
-    '4_5': [{t:'1-20', c:'c-none'}, {t:'2-15', c:'c-none'}],
-    '4_6': [{t:'1-6', c:'c-none'}, {t:'3-4', c:'c-none'}],
-    '4_7': [{t:'1-19', c:'c-none'}, {t:'2-16', c:'c-orange'}],
-    '4_8': [{t:'2-14', c:'c-none'}, {t:'3-5', c:'c-none'}],
+    '4_1': [{t:'2-6', c:'c-none'}, {t:'2-13', c:'c-none'}], '4_2': [{t:'3-7', c:'c-none'}],
+    '4_3': [{t:'1-21', c:'c-none'}, {t:'1-13', c:'c-none'}], '4_4': [{t:'4-3', c:'c-none'}, {t:'1-15', c:'c-none'}],
+    '4_5': [{t:'1-20', c:'c-none'}, {t:'2-15', c:'c-none'}], '4_6': [{t:'1-6', c:'c-none'}, {t:'3-4', c:'c-none'}],
+    '4_7': [{t:'1-19', c:'c-none'}, {t:'2-16', c:'c-orange'}], '4_8': [{t:'2-14', c:'c-none'}, {t:'3-5', c:'c-none'}],
     '4_9': [{t:'Братья', c:'c-none'}, {t:'1-10', c:'c-blue'}, {t:'2-20', c:'c-blue'}],
-    '4_10': [{t:'1-5', c:'c-none'}, {t:'3-10', c:'c-none'}],
-    '4_11': [{t:'4-5', c:'c-none'}, {t:'2-3', c:'c-none'}],
+    '4_10': [{t:'1-5', c:'c-none'}, {t:'3-10', c:'c-none'}], '4_11': [{t:'4-5', c:'c-none'}, {t:'2-3', c:'c-none'}],
     '4_12': [{t:'Начинать давать группе 5', c:'c-none'}],
 
-    '5_1': [{t:'3-11', c:'c-none'}],
-    '5_2': [{t:'3-15', c:'c-none'}, {t:'4-9', c:'c-none'}],
-    '5_3': [{t:'Братья', c:'c-none'}, {t:'4-8', c:'c-blue'}],
-    '5_4': [{t:'4-4', c:'c-none'}],
+    '5_1': [{t:'3-11', c:'c-none'}], '5_2': [{t:'3-15', c:'c-none'}, {t:'4-9', c:'c-none'}],
+    '5_3': [{t:'Братья', c:'c-none'}, {t:'4-8', c:'c-blue'}], '5_4': [{t:'4-4', c:'c-none'}],
     '5_5': [{t:'2-21', c:'c-none'}, {t:'4-25', c:'c-none'}],
     '5_6': [{t:'Братья', c:'c-none'}, {t:'1-2', c:'c-blue'}, {t:'3-2', c:'c-blue'}],
-    '5_7': [{t:'2-9', c:'c-none'}, {t:'2-4', c:'c-none'}],
-    '5_8': [{t:'4-6', c:'c-none'}, {t:'4-7', c:'c-none'}],
-    '5_9': [{t:'4-24', c:'c-none'}, {t:'3-13', c:'c-orange'}],
-    '5_10': [{t:'2-22', c:'c-none'}, {t:'3-6', c:'c-none'}],
+    '5_7': [{t:'2-9', c:'c-none'}, {t:'2-4', c:'c-none'}], '5_8': [{t:'4-6', c:'c-none'}, {t:'4-7', c:'c-none'}],
+    '5_9': [{t:'4-24', c:'c-none'}, {t:'3-13', c:'c-orange'}], '5_10': [{t:'2-22', c:'c-none'}, {t:'3-6', c:'c-none'}],
     '5_11': [{t:'4-12', c:'c-none'}, {t:'1-3', c:'c-none'}],
 
-    '6_0': [{t:'2-7', c:'c-none'}],
-    '6_1': [{t:'4-23', c:'c-none'}, {t:'1-9', c:'c-none'}],
-    '6_2': [{t:'2-2', c:'c-none'}],
-    '6_3': [{t:'Речь', c:'c-none'}, {t:'1-2', c:'c-blue'}],
-    '6_4': [{t:'Речь', c:'c-none'}, {t:'3-2', c:'c-blue'}],
-    '6_5': [{t:'4-11', c:'c-none'}, {t:'3-16', c:'c-orange'}],
+    '6_0': [{t:'2-7', c:'c-none'}], '6_1': [{t:'4-23', c:'c-none'}, {t:'1-9', c:'c-none'}],
+    '6_2': [{t:'2-2', c:'c-none'}], '6_3': [{t:'Речь', c:'c-none'}, {t:'1-2', c:'c-blue'}],
+    '6_4': [{t:'Речь', c:'c-none'}, {t:'3-2', c:'c-blue'}], '6_5': [{t:'4-11', c:'c-none'}, {t:'3-16', c:'c-orange'}],
     '6_7': [{t:'3-3', c:'c-none'}, {t:'4-15', c:'c-green'}],
     '6_8': [{t:'2-18 (Э)', c:'c-green'}, {t:'2-18 (А)', c:'c-green'}],
     '6_10': [{t:'4-22', c:'c-none'}, {t:'2-10', c:'c-orange'}],
     '6_11': [{t:'Речь', c:'c-none'}, {t:'3-8', c:'c-blue'}],
 
-    '7_1': [{t:'—', c:'c-none'}],
-    '7_2': [{t:'РЕЧЬ', c:'c-none'}, {t:'1-10', c:'c-blue'}],
+    '7_1': [{t:'—', c:'c-none'}], '7_2': [{t:'РЕЧЬ', c:'c-none'}, {t:'1-10', c:'c-blue'}],
     '7_3': [{t:'—', c:'c-none'}], '7_4': [{t:'—', c:'c-none'}], '7_5': [{t:'—', c:'c-none'}],
     '7_6': [{t:'—', c:'c-none'}], '7_7': [{t:'—', c:'c-none'}], '7_8': [{t:'—', c:'c-none'}],
     '7_9': [{t:'—', c:'c-none'}], '7_10': [{t:'—', c:'c-none'}], '7_11': [{t:'—', c:'c-none'}]
   }
 };
+
 let state = JSON.parse(localStorage.getItem(STORAGE_KEY)) || JSON.parse(JSON.stringify(defaultData));
 if (!state.people || Object.keys(state.people).length === 0) {
   state.people = JSON.parse(JSON.stringify(defaultPeople));
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
+
 let historyStack = [];
 let redoStack = [];
 let clipboard = null;
 let activeCellKey = null;
 let selectedColor = 'c-none';
+let syncTimer = null;
 
+function getScriptUrl() {
+  return localStorage.getItem(URL_STORAGE_KEY) || DEFAULT_SCRIPT_URL;
+}
+
+function setSyncStatus(text, type = '') {
+  const el = document.getElementById('syncStatus');
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'sync-badge' + (type ? ' ' + type : '');
+}
+
+async function pullFromCloud(isManual = false) {
+  const url = getScriptUrl();
+  if (!url) {
+    setSyncStatus('☁ Нет URL', '');
+    if (isManual) openSettingsModal();
+    return;
+  }
+  setSyncStatus('☁ Загрузка...', 'syncing');
+  try {
+    const res = await fetch(url);
+    const json = await res.json();
+    if (json.status === 'ok' && json.data) {
+      state = json.data;
+      if (!state.people) state.people = {};
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      render();
+      if (activeCellKey) renderModalItems();
+      setSyncStatus('☁ Синхронизировано', 'ok');
+    } else if (json.status === 'empty') {
+      await pushToCloud();
+    } else {
+      setSyncStatus('☁ Ошибка данных', 'err');
+    }
+  } catch (e) {
+    setSyncStatus('☁ Офлайн', 'err');
+    if (isManual) alert('Не удалось связаться с Google Таблицей. Проверьте интернет и URL.');
+  }
+}
+
+async function pushToCloud() {
+  const url = getScriptUrl();
+  if (!url) {
+    setSyncStatus('☁ Нет URL', '');
+    return;
+  }
+  setSyncStatus('☁ Сохранение...', 'syncing');
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(state)
+    });
+    const json = await res.json();
+    if (json.status === 'ok') {
+      setSyncStatus('☁ Сохранено', 'ok');
+    } else {
+      setSyncStatus('☁ Ошибка записи', 'err');
+    }
+  } catch (e) {
+    setSyncStatus('☁ Офлайн (в кэше)', 'err');
+  }
+}
+
+function scheduleCloudSave() {
+  if (!getScriptUrl()) return;
+  setSyncStatus('☁ Ожидает...', 'syncing');
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => {
+    pushToCloud();
+  }, 1200);
+}
+
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  scheduleCloudSave();
+}
+
+function openSettingsModal() {
+  document.getElementById('scriptUrlInput').value = getScriptUrl();
+  document.getElementById('settingsModal').classList.add('open');
+}
+
+function closeSettingsModal() {
+  document.getElementById('settingsModal').classList.remove('open');
+}
+
+function saveScriptUrl() {
+  const val = document.getElementById('scriptUrlInput').value.trim();
+  if (!val) {
+    localStorage.removeItem(URL_STORAGE_KEY);
+    setSyncStatus('☁ Локально', '');
+    closeSettingsModal();
+    return;
+  }
+  if (!val.startsWith('https://')) {
+    alert('Ссылка должна начинаться с https://');
+    return;
+  }
+  localStorage.setItem(URL_STORAGE_KEY, val);
+  closeSettingsModal();
+  pullFromCloud(true);
+}
 function getPersonName(text) {
   if (!state.people) return '';
   if (state.people[text]) return state.people[text];
@@ -412,10 +462,6 @@ function updateHistoryButtons() {
     redoBtn.textContent = `↪ Вперёд (${redoStack.length})`;
     redoBtn.disabled = redoStack.length === 0;
   }
-}
-
-function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
 function deleteWeek(wIdx) {
@@ -570,6 +616,7 @@ function updateClipboardBar() {
     bar.classList.remove('active');
   }
 }
+
 function openCellModal(key, rowName, weekName) {
   activeCellKey = key;
   document.getElementById('modalTitle').textContent = `Строка ${rowName} • ${weekName}`;
@@ -692,6 +739,8 @@ function renderPeopleList() {
 
     const editBtn = document.createElement('button');
     editBtn.className = 'btn-secondary';
+    const editBtn = document.createElement('button');
+    editBtn.className = 'btn-secondary';
     editBtn.style.padding = '3px 8px';
     editBtn.textContent = '✎';
     editBtn.title = 'Изменить имя';
@@ -761,37 +810,6 @@ function addRow() {
   }
 }
 
-function exportData() {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `grafik_${new Date().toISOString().slice(0,10)}.json`;
-  a.click();
-}
-
-function importData() {
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.accept = '.json';
-  input.onchange = e => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = ev => {
-      try {
-        const parsed = JSON.parse(ev.target.result);
-        pushHistory();
-        state = parsed;
-        if (!state.people) state.people = JSON.parse(JSON.stringify(defaultPeople));
-        saveState(); render();
-        alert('Таблица и справочник загружены!');
-      } catch { alert('Ошибка чтения файла'); }
-    };
-    reader.readAsText(file);
-  };
-  input.click();
-}
-
 function resetDemo() {
   if (confirm('Вернуть исходную таблицу из примера? (Справочник имён сохранится)')) {
     pushHistory();
@@ -803,6 +821,9 @@ function resetDemo() {
 }
 
 render();
+if (getScriptUrl()) {
+  pullFromCloud(false);
+}
 </script>
 </body>
 </html>
