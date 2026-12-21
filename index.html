@@ -265,6 +265,37 @@ function saveState() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
+function deleteWeek(wIdx) {
+  if (state.weeks.length <= 1) {
+    alert('Нельзя удалить последний оставшийся столбец.');
+    return;
+  }
+  const weekName = state.weeks[wIdx];
+  const hasItems = state.rows.some(r => (state.cells[`${r}_${wIdx}`] || []).length > 0);
+  const msg = hasItems
+    ? `В столбце «${weekName}» ещё есть записи! Всё равно удалить его?`
+    : `Удалить пустой столбец «${weekName}»?`;
+
+  if (!confirm(msg)) return;
+
+  pushHistory();
+  const newCells = {};
+  state.rows.forEach(r => {
+    for (let i = 0; i < state.weeks.length; i++) {
+      if (i === wIdx) continue;
+      const newIdx = i < wIdx ? i : i - 1;
+      const oldKey = `${r}_${i}`;
+      if (state.cells[oldKey]) {
+        newCells[`${r}_${newIdx}`] = state.cells[oldKey];
+      }
+    }
+  });
+  state.weeks.splice(wIdx, 1);
+  state.cells = newCells;
+  saveState();
+  render();
+}
+
 function render() {
   const table = document.getElementById('scheduleTable');
   table.innerHTML = '';
@@ -278,14 +309,20 @@ function render() {
 
   state.weeks.forEach((w, wIdx) => {
     const th = document.createElement('th');
-    th.innerHTML = w.replace(' ', '<br>');
-    th.title = 'Нажмите, чтобы переименовать неделю';
+    th.innerHTML = `${w.replace(' ', '<br>')}<div style="font-size:10px; color:#555; font-weight:normal; margin-top:2px;">✎ / ✕</div>`;
+    th.title = 'Нажмите, чтобы переименовать или удалить столбец';
+    th.style.cursor = 'pointer';
     th.onclick = () => {
-      const next = prompt('Название недели:', w);
-      if (next !== null && next.trim() && next.trim() !== w) {
+      const next = prompt(`Столбец «${w}»:\n• Введите новое название и нажмите ОК\n• Или оставьте пустым / напишите УДАЛИТЬ, чтобы стереть столбец`, w);
+      if (next === null) return;
+      const clean = next.trim();
+      if (clean === '' || clean.toUpperCase() === 'УДАЛИТЬ') {
+        deleteWeek(wIdx);
+      } else if (clean !== w) {
         pushHistory();
-        state.weeks[wIdx] = next.trim();
-        saveState(); render();
+        state.weeks[wIdx] = clean;
+        saveState();
+        render();
       }
     };
     trHead.appendChild(th);
