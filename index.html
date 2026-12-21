@@ -1,1 +1,476 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>График заданий по неделям</title>
+<style>
+  :root {
+    --header-bg: #b6d7a8;
+    --border-color: #444;
+    --bg-color: #f4f6f8;
+    --primary: #2b6cb0;
+  }
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { margin: 0; padding: 10px; background: var(--bg-color); color: #111; padding-bottom: 90px; }
 
+  .toolbar {
+    display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center;
+    background: #fff; padding: 10px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+  }
+  button {
+    padding: 8px 12px; border: none; border-radius: 6px; cursor: pointer;
+    font-size: 14px; font-weight: 500; transition: 0.15s;
+  }
+  .btn-primary { background: var(--primary); color: #fff; }
+  .btn-secondary { background: #e2e8f0; color: #1a202c; }
+  .btn-danger { background: #e53e3e; color: #fff; }
+  .btn-success { background: #38a169; color: #fff; }
+
+  .table-wrap {
+    overflow-x: auto; background: #fff; border-radius: 8px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.1); max-height: 78vh;
+  }
+  table { border-collapse: collapse; width: max-content; min-width: 100%; }
+  th, td {
+    border: 1px solid var(--border-color); text-align: center; vertical-align: middle;
+    min-width: 82px; max-width: 110px; padding: 6px 4px; font-size: 13px;
+  }
+  th {
+    background: var(--header-bg); font-weight: 700; position: sticky; top: 0; z-index: 2;
+  }
+  td.row-header, th.corner {
+    background: var(--header-bg); font-weight: 700; position: sticky; left: 0; z-index: 3;
+    min-width: 44px; max-width: 55px;
+  }
+  th.corner { z-index: 4; }
+
+  td.cell {
+    height: 86px; cursor: pointer; transition: background 0.15s; position: relative;
+  }
+  td.cell:hover { background: #edf2f7; }
+  td.cell.target-mode { background: #ebf8ff; outline: 2px dashed #3182ce; outline-offset: -3px; }
+
+  .item-chip {
+    display: block; margin: 2px auto; padding: 2px 5px; border-radius: 4px;
+    font-size: 13px; line-height: 1.25; cursor: pointer; user-select: none;
+    word-break: break-word; transition: transform 0.1s;
+  }
+  .item-chip:active { transform: scale(0.95); }
+
+  .c-none { background: transparent; color: #000; }
+  .c-blue { background: #cfe2f3; color: #0b5394; font-weight: 600; }
+  .c-orange { background: #f6b26b; color: #000; font-weight: 600; }
+  .c-green { background: #00ff00; color: #000; font-weight: 600; }
+  .c-red { background: #cc0000; color: #fff; font-weight: 600; text-decoration: line-through; }
+
+  .clipboard-bar {
+    position: fixed; bottom: 0; left: 0; right: 0; background: #1a202c; color: #fff;
+    padding: 12px 16px; display: none; justify-content: space-between; align-items: center;
+    z-index: 100; box-shadow: 0 -2px 10px rgba(0,0,0,0.25);
+  }
+  .clipboard-bar.active { display: flex; }
+
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: none;
+    justify-content: center; align-items: center; z-index: 200; padding: 15px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: #fff; border-radius: 10px; width: 100%; max-width: 380px;
+    padding: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+  }
+  .modal h3 { margin: 0 0 12px; font-size: 16px; }
+  .modal-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .modal-row {
+    display: flex; align-items: center; justify-content: space-between;
+    background: #f7fafc; padding: 6px 8px; border-radius: 6px; border: 1px solid #e2e8f0;
+  }
+  .input-group { display: flex; gap: 6px; margin-bottom: 10px; }
+  input[type="text"] {
+    flex: 1; padding: 8px; border: 1px solid #cbd5e0; border-radius: 6px; font-size: 14px;
+  }
+  .color-picker { display: flex; gap: 6px; margin-bottom: 12px; }
+  .color-dot {
+    width: 28px; height: 28px; border-radius: 50%; border: 2px solid #cbd5e0; cursor: pointer;
+  }
+  .color-dot.selected { border-color: #000; transform: scale(1.15); }
+  .hint { font-size: 12px; color: #555; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <button class="btn-primary" onclick="addWeek()">+ Неделя</button>
+  <button class="btn-secondary" onclick="addRow()">+ Строка</button>
+  <label style="font-size:13px; display:flex; align-items:center; gap:4px; cursor:pointer;">
+    <input type="checkbox" id="autoDedupe" checked> Автоудаление дублей кода
+  </label>
+  <button class="btn-secondary" onclick="exportData()">Сохранить файл</button>
+  <button class="btn-secondary" onclick="importData()">Загрузить</button>
+  <button class="btn-danger" onclick="resetDemo()" style="margin-left:auto;">Сброс</button>
+</div>
+
+<div class="hint">
+  💡 <b>Как переносить:</b> нажмите прямо на номер (например, <code>2-16</code>) — он вырежется. Затем нажмите на пустое место в нужной ячейке недели, чтобы вставить. Нажмите на фон ячейки, чтобы добавить/удалить записи.
+</div>
+
+<div class="table-wrap">
+  <table id="scheduleTable"></table>
+</div>
+
+<div class="clipboard-bar" id="clipboardBar">
+  <div>
+    Переносится: <strong id="clipText" style="background:#3182ce; padding:2px 8px; border-radius:4px;"></strong>
+    <div style="font-size:12px; color:#cbd5e0;">Нажмите на нужную ячейку для вставки</div>
+  </div>
+  <button class="btn-danger" onclick="cancelCut()">Отмена</button>
+</div>
+
+<div class="modal-backdrop" id="cellModal">
+  <div class="modal">
+    <h3 id="modalTitle">Ячейка</h3>
+    <div class="modal-list" id="modalItems"></div>
+
+    <div class="input-group">
+      <input type="text" id="newItemText" placeholder="Код (напр. 2-16) или текст">
+      <button class="btn-success" onclick="addItemToCell()">+</button>
+    </div>
+
+    <div class="color-picker" id="colorPicker">
+      <div class="color-dot c-none selected" data-color="c-none" title="Без цвета" style="background:#fff;"></div>
+      <div class="color-dot c-blue" data-color="c-blue" title="Голубой"></div>
+      <div class="color-dot c-orange" data-color="c-orange" title="Оранжевый"></div>
+      <div class="color-dot c-green" data-color="c-green" title="Зелёный"></div>
+      <div class="color-dot c-red" data-color="c-red" title="Зачеркнутый красный"></div>
+    </div>
+
+    <div style="display:flex; justify-content:flex-end; gap:8px;">
+      <button class="btn-secondary" onclick="closeModal()">Закрыть</button>
+    </div>
+  </div>
+</div>
+<script>
+const STORAGE_KEY = 'weekly_roster_v1';
+
+const defaultData = {
+  weeks: ['от 02.11', 'от 09.11', 'от 16.11', 'от 23.11', 'от 30.11', 'от 07.12', 'от 14.12', 'от 21.12', 'от 28.12', 'от 04.01', 'от 11.01', 'от 18.01', 'от 25.01', 'от 01.02', 'от 08.02'],
+  rows: ['3', '4', '5', '6', '7'],
+  cells: {
+    '3_3': [{t:'4-10', c:'c-blue'}],
+    '3_4': [{t:'1-7', c:'c-blue'}],
+    '3_5': [{t:'2-8', c:'c-blue'}],
+    '3_6': [{t:'4-8', c:'c-blue'}],
+    '3_7': [{t:'3-8', c:'c-blue'}],
+    '3_8': [{t:'1-8', c:'c-blue'}],
+    '3_9': [{t:'3-12', c:'c-none'}],
+    '3_10': [{t:'1-2', c:'c-blue'}],
+    '3_11': [{t:'1-10', c:'c-blue'}],
+
+    '4_0': [{t:'4-16', c:'c-red'}, {t:'пока не давать', c:'c-none'}],
+    '4_1': [{t:'2-6', c:'c-none'}, {t:'2-13', c:'c-none'}],
+    '4_2': [{t:'3-7', c:'c-none'}],
+    '4_3': [{t:'1-21', c:'c-none'}, {t:'1-13', c:'c-none'}],
+    '4_4': [{t:'4-3', c:'c-none'}, {t:'1-15', c:'c-none'}],
+    '4_5': [{t:'1-20', c:'c-none'}, {t:'2-15', c:'c-none'}],
+    '4_6': [{t:'1-6', c:'c-none'}, {t:'3-4', c:'c-none'}],
+    '4_7': [{t:'1-19', c:'c-none'}, {t:'2-16', c:'c-orange'}],
+    '4_8': [{t:'2-14', c:'c-none'}, {t:'3-5', c:'c-none'}],
+    '4_9': [{t:'Братья', c:'c-none'}, {t:'1-10', c:'c-blue'}, {t:'2-20', c:'c-blue'}],
+    '4_10': [{t:'1-5', c:'c-none'}, {t:'3-10', c:'c-none'}],
+    '4_11': [{t:'4-5', c:'c-none'}, {t:'2-3', c:'c-none'}],
+    '4_12': [{t:'Начинать давать группе 5', c:'c-none'}],
+
+    '5_1': [{t:'3-11', c:'c-none'}],
+    '5_2': [{t:'3-15', c:'c-none'}, {t:'4-9', c:'c-none'}],
+    '5_3': [{t:'Братья', c:'c-none'}, {t:'4-8', c:'c-blue'}],
+    '5_4': [{t:'4-4', c:'c-none'}],
+    '5_5': [{t:'2-21', c:'c-none'}, {t:'4-25', c:'c-none'}],
+    '5_6': [{t:'Братья', c:'c-none'}, {t:'1-2', c:'c-blue'}, {t:'3-2', c:'c-blue'}],
+    '5_7': [{t:'2-9', c:'c-none'}, {t:'2-4', c:'c-none'}],
+    '5_8': [{t:'4-6', c:'c-none'}, {t:'4-7', c:'c-none'}],
+    '5_9': [{t:'4-24', c:'c-none'}, {t:'3-13', c:'c-orange'}],
+    '5_10': [{t:'2-22', c:'c-none'}, {t:'3-6', c:'c-none'}],
+    '5_11': [{t:'4-12', c:'c-none'}, {t:'1-3', c:'c-none'}],
+
+    '6_0': [{t:'2-7', c:'c-none'}],
+    '6_1': [{t:'4-23', c:'c-none'}, {t:'1-9', c:'c-none'}],
+    '6_2': [{t:'2-2', c:'c-none'}],
+    '6_3': [{t:'Речь', c:'c-none'}, {t:'1-2', c:'c-blue'}],
+    '6_4': [{t:'Речь', c:'c-none'}, {t:'3-2', c:'c-blue'}],
+    '6_5': [{t:'4-11', c:'c-none'}, {t:'3-16', c:'c-orange'}],
+    '6_7': [{t:'3-3', c:'c-none'}, {t:'4-15', c:'c-green'}],
+    '6_8': [{t:'2-18 (Э)', c:'c-green'}, {t:'2-18 (А)', c:'c-green'}],
+    '6_10': [{t:'4-22', c:'c-none'}, {t:'2-10', c:'c-orange'}],
+    '6_11': [{t:'Речь', c:'c-none'}, {t:'3-8', c:'c-blue'}],
+
+    '7_1': [{t:'—', c:'c-none'}],
+    '7_2': [{t:'РЕЧЬ', c:'c-none'}, {t:'1-10', c:'c-blue'}],
+    '7_3': [{t:'—', c:'c-none'}], '7_4': [{t:'—', c:'c-none'}], '7_5': [{t:'—', c:'c-none'}],
+    '7_6': [{t:'—', c:'c-none'}], '7_7': [{t:'—', c:'c-none'}], '7_8': [{t:'—', c:'c-none'}],
+    '7_9': [{t:'—', c:'c-none'}], '7_10': [{t:'—', c:'c-none'}], '7_11': [{t:'—', c:'c-none'}]
+  }
+};
+let state = JSON.parse(localStorage.getItem(STORAGE_KEY)) || JSON.parse(JSON.stringify(defaultData));
+let clipboard = null;
+let activeCellKey = null;
+let selectedColor = 'c-none';
+
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function render() {
+  const table = document.getElementById('scheduleTable');
+  table.innerHTML = '';
+
+  const thead = document.createElement('thead');
+  const trHead = document.createElement('tr');
+  const thCorner = document.createElement('th');
+  thCorner.className = 'corner';
+  thCorner.textContent = '#';
+  trHead.appendChild(thCorner);
+
+  state.weeks.forEach((w, wIdx) => {
+    const th = document.createElement('th');
+    th.innerHTML = w.replace(' ', '<br>');
+    th.title = 'Нажмите, чтобы переименовать неделю';
+    th.onclick = () => {
+      const next = prompt('Название недели:', w);
+      if (next !== null && next.trim()) {
+        state.weeks[wIdx] = next.trim();
+        saveState(); render();
+      }
+    };
+    trHead.appendChild(th);
+  });
+  thead.appendChild(trHead);
+  table.appendChild(thead);
+
+  const tbody = document.createElement('tbody');
+  state.rows.forEach((rLabel, rIdx) => {
+    const tr = document.createElement('tr');
+    const tdRow = document.createElement('td');
+    tdRow.className = 'row-header';
+    tdRow.textContent = rLabel;
+    tdRow.onclick = () => {
+      const next = prompt('Номер/название строки:', rLabel);
+      if (next !== null && next.trim()) {
+        state.rows[rIdx] = next.trim();
+        saveState(); render();
+      }
+    };
+    tr.appendChild(tdRow);
+
+    state.weeks.forEach((_, wIdx) => {
+      const key = `${rLabel}_${wIdx}`;
+      const td = document.createElement('td');
+      td.className = 'cell' + (clipboard ? ' target-mode' : '');
+      const items = state.cells[key] || [];
+
+      items.forEach((item, idx) => {
+        const span = document.createElement('span');
+        span.className = `item-chip ${item.c || 'c-none'}`;
+        span.textContent = item.t;
+        span.onclick = (e) => {
+          e.stopPropagation();
+          if (clipboard) {
+            pasteToCell(key);
+          } else {
+            cutItem(key, idx);
+          }
+        };
+        td.appendChild(span);
+      });
+
+      td.onclick = () => {
+        if (clipboard) {
+          pasteToCell(key);
+        } else {
+          openCellModal(key, rLabel, state.weeks[wIdx]);
+        }
+      };
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  updateClipboardBar();
+}
+
+function cutItem(key, idx) {
+  const item = state.cells[key][idx];
+  state.cells[key].splice(idx, 1);
+  if (state.cells[key].length === 0) delete state.cells[key];
+  clipboard = { item, fromKey: key, fromIdx: idx };
+  saveState();
+  render();
+}
+
+function pasteToCell(targetKey) {
+  if (!clipboard) return;
+  if (!state.cells[targetKey]) state.cells[targetKey] = [];
+  state.cells[targetKey].push(clipboard.item);
+  clipboard = null;
+  saveState();
+  render();
+}
+
+function cancelCut() {
+  if (!clipboard) return;
+  const { item, fromKey, fromIdx } = clipboard;
+  if (!state.cells[fromKey]) state.cells[fromKey] = [];
+  state.cells[fromKey].splice(fromIdx, 0, item);
+  clipboard = null;
+  saveState();
+  render();
+}
+
+function updateClipboardBar() {
+  const bar = document.getElementById('clipboardBar');
+  if (clipboard) {
+    document.getElementById('clipText').textContent = clipboard.item.t;
+    bar.classList.add('active');
+  } else {
+    bar.classList.remove('active');
+  }
+}
+
+function openCellModal(key, rowName, weekName) {
+  activeCellKey = key;
+  document.getElementById('modalTitle').textContent = `Строка ${rowName} • ${weekName}`;
+  renderModalItems();
+  document.getElementById('newItemText').value = '';
+  document.getElementById('cellModal').classList.add('open');
+}
+
+function closeModal() {
+  document.getElementById('cellModal').classList.remove('open');
+  activeCellKey = null;
+  render();
+}
+
+function renderModalItems() {
+  const list = document.getElementById('modalItems');
+  list.innerHTML = '';
+  const items = state.cells[activeCellKey] || [];
+  items.forEach((item, idx) => {
+    const div = document.createElement('div');
+    div.className = 'modal-row';
+    div.innerHTML = `<span class="item-chip ${item.c}">${item.t}</span>`;
+    const btns = document.createElement('div');
+    btns.style.display = 'flex';
+    btns.style.gap = '4px';
+
+    const cutBtn = document.createElement('button');
+    cutBtn.className = 'btn-primary';
+    cutBtn.style.padding = '4px 8px';
+    cutBtn.textContent = 'Перенести';
+    cutBtn.onclick = () => {
+      const k = activeCellKey;
+      closeModal();
+      cutItem(k, idx);
+    };
+
+    const delBtn = document.createElement('button');
+    delBtn.className = 'btn-danger';
+    delBtn.style.padding = '4px 8px';
+    delBtn.textContent = '✕';
+    delBtn.onclick = () => {
+      state.cells[activeCellKey].splice(idx, 1);
+      if (state.cells[activeCellKey].length === 0) delete state.cells[activeCellKey];
+      saveState();
+      renderModalItems();
+    };
+
+    btns.appendChild(cutBtn);
+    btns.appendChild(delBtn);
+    div.appendChild(btns);
+    list.appendChild(div);
+  });
+}
+
+function addItemToCell() {
+  const input = document.getElementById('newItemText');
+  const val = input.value.trim();
+  if (!val || !activeCellKey) return;
+
+  if (document.getElementById('autoDedupe').checked && /^\d+-\d+/.test(val)) {
+    const codePrefix = val.match(/^\d+-\d+/)[0];
+    Object.keys(state.cells).forEach(k => {
+      if (k === activeCellKey) return;
+      state.cells[k] = state.cells[k].filter(it => !it.t.startsWith(codePrefix));
+      if (state.cells[k].length === 0) delete state.cells[k];
+    });
+  }
+
+  if (!state.cells[activeCellKey]) state.cells[activeCellKey] = [];
+  state.cells[activeCellKey].push({ t: val, c: selectedColor });
+  input.value = '';
+  saveState();
+  renderModalItems();
+}
+
+document.querySelectorAll('.color-dot').forEach(dot => {
+  dot.onclick = () => {
+    document.querySelectorAll('.color-dot').forEach(d => d.classList.remove('selected'));
+    dot.classList.add('selected');
+    selectedColor = dot.dataset.color;
+  };
+});
+
+function addWeek() {
+  const name = prompt('Введите дату новой недели (например, от 15.02):', 'от ');
+  if (name && name.trim()) {
+    state.weeks.push(name.trim());
+    saveState(); render();
+  }
+}
+
+function addRow() {
+  const name = prompt('Введите номер/название строки (например, 8):');
+  if (name && name.trim()) {
+    state.rows.push(name.trim());
+    saveState(); render();
+  }
+}
+
+function exportData() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `grafik_${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+}
+
+function importData() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json';
+  input.onchange = e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        state = JSON.parse(ev.target.result);
+        saveState(); render();
+        alert('Таблица загружена!');
+      } catch { alert('Ошибка чтения файла'); }
+    };
+    reader.readAsText(file);
+  };
+  input.click();
+}
+
+function resetDemo() {
+  if (confirm('Вернуть исходную таблицу из примера?')) {
+    state = JSON.parse(JSON.stringify(defaultData));
+    saveState(); render();
+  }
+}
+
+render();
+</script>
+</body>
+</html>
