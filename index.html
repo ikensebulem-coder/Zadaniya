@@ -22,8 +22,10 @@
     padding: 8px 12px; border: none; border-radius: 6px; cursor: pointer;
     font-size: 14px; font-weight: 500; transition: 0.15s;
   }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
   .btn-primary { background: var(--primary); color: #fff; }
   .btn-secondary { background: #e2e8f0; color: #1a202c; }
+  .btn-warning { background: #ed8936; color: #fff; }
   .btn-danger { background: #e53e3e; color: #fff; }
   .btn-success { background: #38a169; color: #fff; }
 
@@ -101,6 +103,8 @@
 <body>
 
 <div class="toolbar">
+  <button class="btn-warning" id="undoBtn" onclick="undo()" disabled>↩ Назад (0)</button>
+  <button class="btn-warning" id="redoBtn" onclick="redo()" disabled>↪ Вперёд (0)</button>
   <button class="btn-primary" onclick="addWeek()">+ Неделя</button>
   <button class="btn-secondary" onclick="addRow()">+ Строка</button>
   <label style="font-size:13px; display:flex; align-items:center; gap:4px; cursor:pointer;">
@@ -212,9 +216,50 @@ const defaultData = {
   }
 };
 let state = JSON.parse(localStorage.getItem(STORAGE_KEY)) || JSON.parse(JSON.stringify(defaultData));
+let historyStack = [];
+let redoStack = [];
 let clipboard = null;
 let activeCellKey = null;
 let selectedColor = 'c-none';
+
+function pushHistory() {
+  historyStack.push(JSON.stringify(state));
+  redoStack = [];
+  updateHistoryButtons();
+}
+
+function undo() {
+  if (historyStack.length === 0) return;
+  clipboard = null;
+  redoStack.push(JSON.stringify(state));
+  state = JSON.parse(historyStack.pop());
+  saveState();
+  render();
+  if (activeCellKey) renderModalItems();
+}
+
+function redo() {
+  if (redoStack.length === 0) return;
+  clipboard = null;
+  historyStack.push(JSON.stringify(state));
+  state = JSON.parse(redoStack.pop());
+  saveState();
+  render();
+  if (activeCellKey) renderModalItems();
+}
+
+function updateHistoryButtons() {
+  const undoBtn = document.getElementById('undoBtn');
+  const redoBtn = document.getElementById('redoBtn');
+  if (undoBtn) {
+    undoBtn.textContent = `↩ Назад (${historyStack.length})`;
+    undoBtn.disabled = historyStack.length === 0;
+  }
+  if (redoBtn) {
+    redoBtn.textContent = `↪ Вперёд (${redoStack.length})`;
+    redoBtn.disabled = redoStack.length === 0;
+  }
+}
 
 function saveState() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -237,7 +282,8 @@ function render() {
     th.title = 'Нажмите, чтобы переименовать неделю';
     th.onclick = () => {
       const next = prompt('Название недели:', w);
-      if (next !== null && next.trim()) {
+      if (next !== null && next.trim() && next.trim() !== w) {
+        pushHistory();
         state.weeks[wIdx] = next.trim();
         saveState(); render();
       }
@@ -255,7 +301,8 @@ function render() {
     tdRow.textContent = rLabel;
     tdRow.onclick = () => {
       const next = prompt('Номер/название строки:', rLabel);
-      if (next !== null && next.trim()) {
+      if (next !== null && next.trim() && next.trim() !== rLabel) {
+        pushHistory();
         state.rows[rIdx] = next.trim();
         saveState(); render();
       }
@@ -296,9 +343,11 @@ function render() {
   });
   table.appendChild(tbody);
   updateClipboardBar();
+  updateHistoryButtons();
 }
 
 function cutItem(key, idx) {
+  pushHistory();
   const item = state.cells[key][idx];
   state.cells[key].splice(idx, 1);
   if (state.cells[key].length === 0) delete state.cells[key];
@@ -318,12 +367,7 @@ function pasteToCell(targetKey) {
 
 function cancelCut() {
   if (!clipboard) return;
-  const { item, fromKey, fromIdx } = clipboard;
-  if (!state.cells[fromKey]) state.cells[fromKey] = [];
-  state.cells[fromKey].splice(fromIdx, 0, item);
-  clipboard = null;
-  saveState();
-  render();
+  undo();
 }
 
 function updateClipboardBar() {
@@ -377,6 +421,7 @@ function renderModalItems() {
     delBtn.style.padding = '4px 8px';
     delBtn.textContent = '✕';
     delBtn.onclick = () => {
+      pushHistory();
       state.cells[activeCellKey].splice(idx, 1);
       if (state.cells[activeCellKey].length === 0) delete state.cells[activeCellKey];
       saveState();
@@ -394,6 +439,8 @@ function addItemToCell() {
   const input = document.getElementById('newItemText');
   const val = input.value.trim();
   if (!val || !activeCellKey) return;
+
+  pushHistory();
 
   if (document.getElementById('autoDedupe').checked && /^\d+-\d+/.test(val)) {
     const codePrefix = val.match(/^\d+-\d+/)[0];
@@ -422,6 +469,7 @@ document.querySelectorAll('.color-dot').forEach(dot => {
 function addWeek() {
   const name = prompt('Введите дату новой недели (например, от 15.02):', 'от ');
   if (name && name.trim()) {
+    pushHistory();
     state.weeks.push(name.trim());
     saveState(); render();
   }
@@ -430,6 +478,7 @@ function addWeek() {
 function addRow() {
   const name = prompt('Введите номер/название строки (например, 8):');
   if (name && name.trim()) {
+    pushHistory();
     state.rows.push(name.trim());
     saveState(); render();
   }
@@ -453,7 +502,9 @@ function importData() {
     const reader = new FileReader();
     reader.onload = ev => {
       try {
-        state = JSON.parse(ev.target.result);
+        const parsed = JSON.parse(ev.target.result);
+        pushHistory();
+        state = parsed;
         saveState(); render();
         alert('Таблица загружена!');
       } catch { alert('Ошибка чтения файла'); }
@@ -465,6 +516,7 @@ function importData() {
 
 function resetDemo() {
   if (confirm('Вернуть исходную таблицу из примера?')) {
+    pushHistory();
     state = JSON.parse(JSON.stringify(defaultData));
     saveState(); render();
   }
